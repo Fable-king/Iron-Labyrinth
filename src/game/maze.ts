@@ -27,8 +27,17 @@ export function generateMaze(size: number, coreCount: number): GeneratedMaze {
   const n = size % 2 === 0 ? size + 1 : size;
   const grid: number[][] = Array.from({ length: n }, () => Array(n).fill(1));
 
-  // Recursive backtracker carving from (1, 1)
-  const stack: GridPoint[] = [{ x: 1, z: 1 }];
+  // Twist-biased Growing Tree / Backtracker:
+  // Mixes 78% newest cell (deep winding corridors) + 22% random active cell (confusing multi-way splits),
+  // AND biases heavily toward turning 90° rather than going straight so sightlines stay short & disorienting.
+  interface StackNode {
+    x: number;
+    z: number;
+    lastDx: number;
+    lastDz: number;
+  }
+
+  const active: StackNode[] = [{ x: 1, z: 1, lastDx: 0, lastDz: 0 }];
   grid[1][1] = 0;
 
   const dirs = [
@@ -38,29 +47,66 @@ export function generateMaze(size: number, coreCount: number): GeneratedMaze {
     { dx: 0, dz: -2 },
   ];
 
-  while (stack.length > 0) {
-    const current = stack[stack.length - 1];
-    const neighbors = shuffle([...dirs]).filter((d) => {
+  while (active.length > 0) {
+    // Mostly DFS from newest, occasionally branch from an earlier corridor to create confusing forks
+    const pickIdx =
+      Math.random() < 0.82
+        ? active.length - 1
+        : Math.floor(Math.random() * active.length);
+    const current = active[pickIdx];
+
+    const valid = dirs.filter((d) => {
       const nx = current.x + d.dx;
       const nz = current.z + d.dz;
       return nx > 0 && nx < n - 1 && nz > 0 && nz < n - 1 && grid[nz][nx] === 1;
     });
 
-    if (neighbors.length === 0) {
-      stack.pop();
+    if (valid.length === 0) {
+      active.splice(pickIdx, 1);
     } else {
-      const chosen = neighbors[0];
+      // Bias toward turning perpendicular (75% chance) to eliminate long predictable straightaways
+      shuffle(valid);
+      let chosen = valid[0];
+      if (current.lastDx !== 0 || current.lastDz !== 0) {
+        const turns = valid.filter(
+          (d) => d.dx !== current.lastDx || d.dz !== current.lastDz
+        );
+        if (turns.length > 0 && Math.random() < 0.78) {
+          chosen = turns[0];
+        }
+      }
+
       const mx = current.x + chosen.dx / 2;
       const mz = current.z + chosen.dz / 2;
       const nx = current.x + chosen.dx;
       const nz = current.z + chosen.dz;
       grid[mz][mx] = 0;
       grid[nz][nx] = 0;
-      stack.push({ x: nx, z: nz });
+      active.push({ x: nx, z: nz, lastDx: chosen.dx, lastDz: chosen.dz });
     }
   }
 
-  // Braid ~28% of dead ends to create tense loop routes so chases stay dynamic
+  // Carve deceptive 3x3 ring-loops around single central pillars in scattered quadrants
+  // Creates disorienting 4-way symmetrical intersections where every turn looks identical
+  const hubCount = Math.max(2, Math.floor(n / 9));
+  for (let h = 0; h < hubCount; h++) {
+    const hx = 3 + 2 * Math.floor(Math.random() * Math.max(1, (n - 6) / 2));
+    const hz = 3 + 2 * Math.floor(Math.random() * Math.max(1, (n - 6) / 2));
+    if (hx >= 3 && hx <= n - 4 && hz >= 3 && hz <= n - 4) {
+      for (let dz = -1; dz <= 1; dz++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dz === 0) {
+            grid[hz][hx] = 1; // Central Disorientation Pillar
+          } else {
+            grid[hz + dz][hx + dx] = 0;
+          }
+        }
+      }
+    }
+  }
+
+  // Braid ~24% of dead ends into deceptive loops so players loop back unknowingly,
+  // while preserving ~76% of winding dead ends for suspense.
   const cardinals = [
     { dx: 1, dz: 0 },
     { dx: -1, dz: 0 },
@@ -84,7 +130,7 @@ export function generateMaze(size: number, coreCount: number): GeneratedMaze {
           }
         }
       }
-      if (openCount === 1 && closedDirs.length > 0 && Math.random() < 0.35) {
+      if (openCount === 1 && closedDirs.length > 0 && Math.random() < 0.26) {
         const pick = closedDirs[Math.floor(Math.random() * closedDirs.length)];
         grid[z + pick.dz][x + pick.dx] = 0;
       }
@@ -94,26 +140,35 @@ export function generateMaze(size: number, coreCount: number): GeneratedMaze {
   const playerStart: GridPoint = { x: 1, z: 1 };
   const exitApproach: GridPoint = { x: n - 2, z: n - 2 };
   const exitGate: GridPoint = { x: n - 2, z: n - 1 };
-  // Carve exit bay on southern outer wall
   grid[exitGate.z][exitGate.x] = 0;
 
-  // Robot starts in the opposite corner from the player
-  const robotStart: GridPoint = { x: n - 2, z: 1 };
+  // Place robot in an opposite/mid-far quadrant so it closes in steadily
+  const rx = Math.min(n - 2, 17);
+  const robotStart: GridPoint = { x: rx % 2 === 0 ? rx - 1 : rx, z: 1 };
+  grid[robotStart.z][robotStart.x] = 0;
 
-  // Collect candidate cells for power cores (spread across the maze, away from start & exit)
-  const candidates: GridPoint[] = [];
+  // Prefer deep dead-end pockets and distant alcoves for Power Cores so players must brave the maze
+  const deadEnds: GridPoint[] = [];
+  const otherSpots: GridPoint[] = [];
   for (let z = 1; z < n - 1; z++) {
     for (let x = 1; x < n - 1; x++) {
       if (grid[z][x] !== 0) continue;
       const distPlayer = Math.hypot(x - playerStart.x, z - playerStart.z);
       const distExit = Math.hypot(x - exitApproach.x, z - exitApproach.z);
-      if (distPlayer >= 4 && distExit >= 2) {
-        candidates.push({ x, z });
+      if (distPlayer < 5 || distExit < 3) continue;
+
+      let exits = 0;
+      for (const c of cardinals) {
+        if (grid[z + c.dz][x + c.dx] === 0) exits++;
       }
+      if (exits === 1) deadEnds.push({ x, z });
+      else otherSpots.push({ x, z });
     }
   }
 
-  // Pick well-spaced core spots using farthest-point greedy sampling
+  const candidates =
+    deadEnds.length >= coreCount ? deadEnds : [...deadEnds, ...otherSpots];
+
   const coreSpots: GridPoint[] = [];
   if (candidates.length > 0) {
     shuffle(candidates);
@@ -137,7 +192,7 @@ export function generateMaze(size: number, coreCount: number): GeneratedMaze {
     }
   }
 
-  // Pick ceiling emergency light spots at spaced intersections
+  // Spaced ceiling fixtures at intersections
   const lightSpots: GridPoint[] = [];
   for (let z = 1; z < n - 1; z += 2) {
     for (let x = 1; x < n - 1; x += 2) {

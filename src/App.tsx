@@ -18,6 +18,7 @@ const INITIAL_HUD: HudSnapshot = {
   battery: 100,
   flashlightOn: true,
   crouching: false,
+  sprinting: false,
   robotState: 'patrol',
   robotDistance: 25,
   dangerLevel: 0,
@@ -27,9 +28,17 @@ const INITIAL_HUD: HudSnapshot = {
   playerGridX: 1,
   playerGridZ: 1,
   playerYaw: 0,
+  playerSpeed: 0,
+  headingDeg: 0,
+  noiseDb: 24,
+  explorationPct: 0,
   robotGridX: 1,
   robotGridZ: 1,
+  robotSpeed: 0,
+  robotBearingDeg: 0,
   robotVisibleOnScanner: false,
+  scanActive: false,
+  scanCooldown: 0,
   exitGridX: 1,
   exitGridZ: 1,
   cores: [],
@@ -50,6 +59,7 @@ export default function App() {
   const [selectedDifficulty, setSelectedDifficulty] =
     useState<DifficultyId>('normal');
   const [muted, setMuted] = useState(false);
+  const [showMap, setShowMap] = useState(true);
   const [contextLost, setContextLost] = useState(false);
   const [isPortrait, setIsPortrait] = useState(
     () => window.innerHeight > window.innerWidth
@@ -61,6 +71,18 @@ export default function App() {
 
   const mazeGridRef = useRef<number[][]>([]);
   const exploredRef = useRef<Uint8Array>(new Uint8Array(0));
+
+  const handleToggleMap = useCallback(() => {
+    setShowMap((prev) => !prev);
+  }, []);
+
+  const handleToggleMute = useCallback(() => {
+    setMuted((prev) => {
+      const next = !prev;
+      engineRef.current?.setMuted(next);
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
@@ -88,6 +110,8 @@ export default function App() {
       onContextLost: () => {
         setContextLost(true);
       },
+      onToggleMap: handleToggleMap,
+      onToggleMute: handleToggleMute,
     });
     engineRef.current = engine;
 
@@ -95,7 +119,7 @@ export default function App() {
       engine.dispose();
       engineRef.current = null;
     };
-  }, []);
+  }, [handleToggleMap, handleToggleMute]);
 
   useEffect(() => {
     engineRef.current?.setTouchSensitivity(SENSITIVITY_SCALE[sensitivity]);
@@ -116,6 +140,23 @@ export default function App() {
     engineRef.current?.startNewGame(selectedDifficulty);
   }, [selectedDifficulty]);
 
+  useEffect(() => {
+    const onEnterStart = (e: KeyboardEvent) => {
+      if (e.code !== 'Enter' || e.repeat) return;
+      if (document.activeElement?.tagName === 'BUTTON') return;
+      if (
+        hud.phase === 'title' ||
+        hud.phase === 'caught' ||
+        hud.phase === 'escaped'
+      ) {
+        e.preventDefault();
+        handleStartGame();
+      }
+    };
+    window.addEventListener('keydown', onEnterStart);
+    return () => window.removeEventListener('keydown', onEnterStart);
+  }, [hud.phase, handleStartGame]);
+
   const handleResume = useCallback(() => {
     engineRef.current?.resumeGame();
   }, []);
@@ -128,14 +169,6 @@ export default function App() {
     engineRef.current?.returnToTitle();
   }, []);
 
-  const handleToggleMute = useCallback(() => {
-    setMuted((prev) => {
-      const next = !prev;
-      engineRef.current?.setMuted(next);
-      return next;
-    });
-  }, []);
-
   const handleToggleFlashlight = useCallback(() => {
     engineRef.current?.toggleFlashlight();
   }, []);
@@ -146,6 +179,10 @@ export default function App() {
 
   const handleQuickTurn = useCallback(() => {
     engineRef.current?.triggerQuickTurn();
+  }, []);
+
+  const handleTriggerScan = useCallback(() => {
+    engineRef.current?.triggerLidarScan();
   }, []);
 
   const handleVirtualInput = useCallback(
@@ -202,12 +239,15 @@ export default function App() {
                 grid={mazeGridRef.current}
                 explored={exploredRef.current}
                 muted={muted}
+                showMap={showMap}
                 showTouchControls={showTouchControls}
+                onToggleMap={handleToggleMap}
                 onToggleMute={handleToggleMute}
                 onPause={handlePause}
                 onToggleFlashlight={handleToggleFlashlight}
                 onToggleCrouch={handleToggleCrouch}
                 onQuickTurn={handleQuickTurn}
+                onTriggerScan={handleTriggerScan}
                 onVirtualInput={handleVirtualInput}
               />
             )}

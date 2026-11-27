@@ -64,6 +64,7 @@ export interface HudSnapshot {
   battery: number; // 0..100
   flashlightOn: boolean;
   crouching: boolean;
+  sprinting: boolean;
   robotState: RobotAlertState;
   robotDistance: number;
   dangerLevel: number; // 0..1
@@ -73,9 +74,17 @@ export interface HudSnapshot {
   playerGridX: number;
   playerGridZ: number;
   playerYaw: number;
+  playerSpeed: number; // m/s
+  headingDeg: number; // 0..359
+  noiseDb: number; // acoustic signature in dB
+  explorationPct: number; // 0..100
   robotGridX: number;
   robotGridZ: number;
+  robotSpeed: number; // m/s
+  robotBearingDeg: number; // 0..359
   robotVisibleOnScanner: boolean;
+  scanActive: boolean;
+  scanCooldown: number; // seconds remaining
   exitGridX: number;
   exitGridZ: number;
   cores: CoreMarker[];

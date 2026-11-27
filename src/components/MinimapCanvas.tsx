@@ -50,6 +50,34 @@ export function MinimapCanvas({
       }
     }
 
+    // Subtle CAD gridlines every 4 cells
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.1)';
+    ctx.lineWidth = 1;
+    for (let i = 4; i < n; i += 4) {
+      const pos = Math.floor(i * cellPx) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(pos, 0);
+      ctx.lineTo(pos, size);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(0, pos);
+      ctx.lineTo(size, pos);
+      ctx.stroke();
+    }
+
+    // Perimeter coordinate tick marks
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.32)';
+    for (let i = 4; i < n; i += 4) {
+      const pos = Math.floor(i * cellPx) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(pos, 0);
+      ctx.lineTo(pos, 3);
+      ctx.moveTo(0, pos);
+      ctx.lineTo(3, pos);
+      ctx.stroke();
+    }
+
     // Power cores across the maze
     for (const core of hud.cores) {
       if (core.collected) continue;
@@ -57,7 +85,7 @@ export function MinimapCanvas({
       const cz = (core.gridZ + 0.5) * cellPx;
       ctx.fillStyle = '#22d3ee';
       ctx.beginPath();
-      ctx.arc(cx, cz, Math.max(2.4, cellPx * 0.42), 0, Math.PI * 2);
+      ctx.arc(cx, cz, Math.max(2.3, cellPx * 0.4), 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -68,20 +96,40 @@ export function MinimapCanvas({
     const exitR = Math.max(2.5, cellPx * 0.45);
     ctx.fillRect(ex - exitR, ez - exitR * 0.75, exitR * 2, exitR * 1.5);
 
-    // Evil robot position on the maze map
     const rx = (hud.robotGridX + 0.5) * cellPx;
     const rz = (hud.robotGridZ + 0.5) * cellPx;
+    const px = (hud.playerGridX + 0.5) * cellPx;
+    const pz = (hud.playerGridZ + 0.5) * cellPx;
+
+    // Active LIDAR bearing vector & lock reticle when scanActive
+    if (hud.scanActive) {
+      ctx.save();
+      ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = 'rgba(248, 113, 113, 0.85)';
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.moveTo(px, pz);
+      ctx.lineTo(rx, rz);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.strokeStyle = 'rgba(34, 211, 238, 0.85)';
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.arc(rx, rz, Math.max(6, cellPx * 1.25), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Evil robot position on the maze map
     ctx.fillStyle = hud.robotVisibleOnScanner ? '#ef4444' : '#dc2626';
     ctx.beginPath();
     ctx.arc(rx, rz, Math.max(2.8, cellPx * 0.5), 0, Math.PI * 2);
     ctx.fill();
 
     // Player position & look cone
-    const px = (hud.playerGridX + 0.5) * cellPx;
-    const pz = (hud.playerGridZ + 0.5) * cellPx;
     const lookAngle = -hud.playerYaw - Math.PI / 2;
 
-    ctx.fillStyle = 'rgba(248, 250, 252, 0.28)';
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.28)';
     ctx.beginPath();
     ctx.moveTo(px, pz);
     ctx.arc(px, pz, Math.max(8, cellPx * 2.8), lookAngle - 0.45, lookAngle + 0.45);
@@ -99,7 +147,7 @@ export function MinimapCanvas({
       ref={canvasRef}
       width={200}
       height={200}
-      className={`block rounded border border-white/10 ${
+      className={`block rounded border border-cyan-500/20 ${
         compact ? 'w-28 h-28 sm:w-36 sm:h-36' : 'w-36 h-36 sm:w-44 sm:h-44'
       }`}
       aria-label="Full maze map"

@@ -37,6 +37,7 @@ interface PowerCoreNode {
   group: THREE.Group;
   crystal: THREE.Mesh;
   ring: THREE.Mesh;
+  cage: THREE.Mesh;
   light: THREE.PointLight;
 }
 
@@ -44,6 +45,8 @@ export interface EngineCallbacks {
   onHudUpdate: (snapshot: HudSnapshot) => void;
   onMazeReady: (grid: number[][], explored: Uint8Array) => void;
   onContextLost: () => void;
+  onToggleMap?: () => void;
+  onToggleMute?: () => void;
 }
 
 export class MazeEngine {
@@ -67,6 +70,10 @@ export class MazeEngine {
   private exitRightDoor: THREE.Mesh | null = null;
   private exitStatusLight: THREE.PointLight | null = null;
   private exitBeaconMat: THREE.MeshStandardMaterial | null = null;
+  private wallMat: THREE.MeshStandardMaterial | null = null;
+  private fixtureMat: THREE.MeshStandardMaterial | null = null;
+  private dustPoints: THREE.Points | null = null;
+  private scanRingMesh: THREE.Mesh | null = null;
   private emergencyLights: { light: THREE.PointLight; baseIntensity: number; phase: number }[] = [];
 
   // Flashlight rig attached to camera
@@ -84,8 +91,10 @@ export class MazeEngine {
   private timesSpotted = 0;
   private statusHint = '';
   private statusHintTimer = 0;
+  private totalWalkableCells = 1;
+  private exploredCount = 0;
 
-  // Player kinematics
+  // Player kinematics & telemetry
   private readonly playerPos = new THREE.Vector3();
   private readonly playerVel = new THREE.Vector3();
   private yaw = 0;
@@ -95,6 +104,13 @@ export class MazeEngine {
   private battery = 100;
   private flashlightOn = true;
   private crouching = false;
+  private sprintingNow = false;
+  private lastPlayerSpeed = 0;
+  private lastRobotSpeed = 0;
+  private transientNoiseDb = 0;
+  private scanActiveTimer = 0;
+  private scanCooldownTimer = 0;
+  private scanPulseElapsed = 0;
   private bobPhase = 0;
   private lastStepCycle = 0;
   private cameraShake = 0;
@@ -156,8 +172,8 @@ export class MazeEngine {
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x050608);
-    this.scene.fog = new THREE.FogExp2(0x050608, 0.088);
+    this.scene.background = new THREE.Color(0x04060a);
+    this.scene.fog = new THREE.FogExp2(0x04060a, 0.094);
 
     // Mandatory procedural RoomEnvironment IBL
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -245,18 +261,24 @@ export class MazeEngine {
         else floorCount++;
       }
     }
+    this.totalWalkableCells = Math.max(1, floorCount);
+    this.exploredCount = 0;
 
-    // 1. Maze Walls (InstancedMesh)
+    // 1. Maze Walls (Modern Dark Composite with Recessed LED Baseboard Trim)
     const wallGeo = trackGeo(new THREE.BoxGeometry(CELL_SIZE, WALL_HEIGHT, CELL_SIZE));
     const wallMat = trackMat(
       new THREE.MeshStandardMaterial({
         map: this.textures.wallMap,
         bumpMap: this.textures.wallBump,
-        bumpScale: 0.04,
-        metalness: 0.45,
-        roughness: 0.65,
+        bumpScale: 0.045,
+        emissiveMap: this.textures.wallEmissive,
+        emissive: 0x38bdf8,
+        emissiveIntensity: 0.85,
+        metalness: 0.52,
+        roughness: 0.58,
       })
     );
+    this.wallMat = wallMat;
     const wallMesh = new THREE.InstancedMesh(wallGeo, wallMat, wallCount);
     wallMesh.castShadow = !this.isSoftwareGl;
     wallMesh.receiveShadow = true;
@@ -275,14 +297,14 @@ export class MazeEngine {
     wallMesh.computeBoundingSphere();
     group.add(wallMesh);
 
-    // 2. Industrial Floor & Ceiling Panels (InstancedMesh)
+    // 2. Sleek Dark Epoxy Floor & Coffered Ceiling Panels (InstancedMesh)
     const tileGeo = trackGeo(new THREE.PlaneGeometry(CELL_SIZE, CELL_SIZE));
     const floorMat = trackMat(
       new THREE.MeshStandardMaterial({
         map: this.textures.floorMap,
         roughnessMap: this.textures.floorRoughness,
-        metalness: 0.55,
-        roughness: 0.62,
+        metalness: 0.65,
+        roughness: 0.44,
       })
     );
     const floorMesh = new THREE.InstancedMesh(tileGeo, floorMat, floorCount);
@@ -340,16 +362,17 @@ export class MazeEngine {
     pipeMesh.computeBoundingSphere();
     group.add(floorMesh, ceilMesh, pipeMesh);
 
-    // 3. Emergency Corridor Bulkhead Lights (Instanced fixtures across entire huge maze + pooled dynamic PointLights near player)
+    // 3. Modern Recessed Ceiling LED Strips (Instanced across entire huge maze + pooled dynamic PointLights near player)
     this.emergencyLights = [];
-    const fixtureGeo = trackGeo(new THREE.BoxGeometry(0.45, 0.1, 0.2));
+    const fixtureGeo = trackGeo(new THREE.BoxGeometry(1.05, 0.05, 0.14));
     const fixtureMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0xff3b1f,
-        emissive: 0xd92614,
-        emissiveIntensity: 2.2,
+        color: 0xbfe4ff,
+        emissive: 0x7dd3fc,
+        emissiveIntensity: 1.8,
       })
     );
+    this.fixtureMat = fixtureMat;
     if (maze.lightSpots.length > 0) {
       const fixtureMesh = new THREE.InstancedMesh(
         fixtureGeo,
@@ -358,7 +381,7 @@ export class MazeEngine {
       );
       for (let i = 0; i < maze.lightSpots.length; i++) {
         const spot = maze.lightSpots[i];
-        _pos.set(spot.x * CELL_SIZE, WALL_HEIGHT - 0.06, spot.z * CELL_SIZE);
+        _pos.set(spot.x * CELL_SIZE, WALL_HEIGHT - 0.04, spot.z * CELL_SIZE);
         _mat4.compose(_pos, _quat, _scale);
         fixtureMesh.setMatrixAt(i, _mat4);
       }
@@ -370,15 +393,55 @@ export class MazeEngine {
     const poolCount = Math.min(5, maze.lightSpots.length);
     for (let i = 0; i < poolCount; i++) {
       const spot = maze.lightSpots[i];
-      const pLight = new THREE.PointLight(0xff4224, 2.2, 9.5, 1.8);
+      const pLight = new THREE.PointLight(0x93c5fd, 1.85, 10.0, 1.8);
       pLight.position.set(spot.x * CELL_SIZE, WALL_HEIGHT - 0.3, spot.z * CELL_SIZE);
       group.add(pLight);
       this.emergencyLights.push({
         light: pLight,
-        baseIntensity: 2.2,
+        baseIntensity: 1.85,
         phase: i * 1.7,
       });
     }
+
+    // 3b. Floating Dust Motes (atmospheric 3D depth around player)
+    const dustCount = 200;
+    const dustPositions = new Float32Array(dustCount * 3);
+    for (let i = 0; i < dustCount; i++) {
+      dustPositions[i * 3] = (Math.random() - 0.5) * 18;
+      dustPositions[i * 3 + 1] = 0.25 + Math.random() * (WALL_HEIGHT - 0.5);
+      dustPositions[i * 3 + 2] = (Math.random() - 0.5) * 18;
+    }
+    const dustGeo = trackGeo(new THREE.BufferGeometry());
+    dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPositions, 3));
+    const dustMat = trackMat(
+      new THREE.PointsMaterial({
+        color: 0xa5b4fc,
+        size: 0.035,
+        transparent: true,
+        opacity: 0.38,
+        depthWrite: false,
+      })
+    );
+    this.dustPoints = new THREE.Points(dustGeo, dustMat);
+    this.dustPoints.frustumCulled = false;
+    group.add(this.dustPoints);
+
+    // 3c. LIDAR Acoustic Sweep Ring (3D Floor Pulse)
+    const scanRingGeo = trackGeo(new THREE.RingGeometry(0.86, 1.0, 48));
+    scanRingGeo.rotateX(-Math.PI / 2);
+    const scanRingMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0x22d3ee,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      })
+    );
+    this.scanRingMesh = new THREE.Mesh(scanRingGeo, scanRingMat);
+    this.scanRingMesh.visible = false;
+    group.add(this.scanRingMesh);
 
     // 4. Power Core Pedestals
     this.coreNodes = [];
@@ -410,6 +473,15 @@ export class MazeEngine {
         roughness: 0.2,
       })
     );
+    const cageGeo = trackGeo(new THREE.OctahedronGeometry(0.41, 0));
+    const cageMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        wireframe: true,
+        transparent: true,
+        opacity: 0.45,
+      })
+    );
 
     maze.coreSpots.forEach((spot, idx) => {
       const cGroup = new THREE.Group();
@@ -428,6 +500,10 @@ export class MazeEngine {
       ring.position.y = 1.15;
       cGroup.add(ring);
 
+      const cage = new THREE.Mesh(cageGeo, cageMat);
+      cage.position.y = 1.15;
+      cGroup.add(cage);
+
       const light = new THREE.PointLight(0x22d3ee, 3.2, 7.5, 1.8);
       light.position.y = 1.3;
       cGroup.add(light);
@@ -441,6 +517,7 @@ export class MazeEngine {
         group: cGroup,
         crystal,
         ring,
+        cage,
         light,
       });
     });
@@ -567,12 +644,21 @@ export class MazeEngine {
     this.battery = 100;
     this.flashlightOn = true;
     this.crouching = false;
+    this.sprintingNow = false;
+    this.lastPlayerSpeed = 0;
+    this.lastRobotSpeed = 0;
+    this.transientNoiseDb = 0;
+    this.scanActiveTimer = 0;
+    this.scanCooldownTimer = 0;
+    this.scanPulseElapsed = 0;
+    if (this.scanRingMesh) this.scanRingMesh.visible = false;
     this.cameraShake = 0;
     this.caughtTimer = 0;
     this.statusHint = 'Collect all Power Cores to unlock Exit Bay 04.';
     this.statusHintTimer = 5.0;
 
     this.exploredCells.fill(0);
+    this.exploredCount = 0;
     this.markExploredAroundPlayer();
 
     this.coreNodes.forEach((c) => {
@@ -607,6 +693,10 @@ export class MazeEngine {
     this.levelDisposables = [];
     this.coreNodes = [];
     this.emergencyLights = [];
+    this.wallMat = null;
+    this.fixtureMat = null;
+    this.dustPoints = null;
+    this.scanRingMesh = null;
   }
 
   public startNewGame(difficultyId: DifficultyId): void {
@@ -678,6 +768,24 @@ export class MazeEngine {
   public triggerQuickTurn(): void {
     if (this.phase !== 'playing') return;
     this.quickTurnRemaining = Math.PI;
+  }
+
+  public triggerLidarScan(): void {
+    if (this.phase !== 'playing' || this.scanCooldownTimer > 0) return;
+    this.audio.init();
+    this.scanActiveTimer = 2.5;
+    this.scanCooldownTimer = 8.0;
+    this.scanPulseElapsed = 0;
+    this.transientNoiseDb = Math.max(this.transientNoiseDb, 64);
+    if (this.scanRingMesh) {
+      this.scanRingMesh.position.set(this.playerPos.x, 0.08, this.playerPos.z);
+      this.scanRingMesh.scale.set(0.5, 1, 0.5);
+      this.scanRingMesh.visible = true;
+    }
+    this.audio.playSonarPing();
+    this.statusHint = 'LIDAR sweep active · Sentinel bearing locked.';
+    this.statusHintTimer = 2.4;
+    this.emitHud();
   }
 
   public rotateLookBy(deltaYaw: number, deltaPitch: number): void {
@@ -813,10 +921,32 @@ export class MazeEngine {
   private onKeyDown = (e: KeyboardEvent): void => {
     this.keys[e.code] = true;
 
+    if (
+      this.phase === 'playing' &&
+      (e.code === 'Space' ||
+        e.code === 'ArrowUp' ||
+        e.code === 'ArrowDown' ||
+        e.code === 'ArrowLeft' ||
+        e.code === 'ArrowRight')
+    ) {
+      e.preventDefault();
+    }
+
     if (e.code === 'KeyF' && !e.repeat) {
       this.toggleFlashlight();
-    } else if ((e.code === 'KeyC' || e.code === 'ControlLeft') && !e.repeat) {
+    } else if (
+      (e.code === 'KeyC' || e.code === 'ControlLeft' || e.code === 'ControlRight') &&
+      !e.repeat
+    ) {
       this.toggleCrouch();
+    } else if (e.code === 'KeyX' && !e.repeat) {
+      this.triggerQuickTurn();
+    } else if (e.code === 'Space' && !e.repeat) {
+      this.triggerLidarScan();
+    } else if (e.code === 'KeyM' && !e.repeat && this.phase === 'playing') {
+      this.callbacks.onToggleMap?.();
+    } else if (e.code === 'KeyV' && !e.repeat) {
+      this.callbacks.onToggleMute?.();
     } else if ((e.code === 'KeyP' || e.code === 'Escape') && !e.repeat) {
       if (this.phase === 'playing') {
         this.pauseGame();
@@ -833,6 +963,7 @@ export class MazeEngine {
   private markExploredAroundPlayer(): void {
     if (!this.mazeData) return;
     const n = this.mazeData.size;
+    const grid = this.mazeData.grid;
     const gx = Math.round(this.playerPos.x / CELL_SIZE);
     const gz = Math.round(this.playerPos.z / CELL_SIZE);
     for (let dz = -1; dz <= 1; dz++) {
@@ -840,7 +971,13 @@ export class MazeEngine {
         const cx = gx + dx;
         const cz = gz + dz;
         if (cx >= 0 && cx < n && cz >= 0 && cz < n) {
-          this.exploredCells[cz * n + cx] = 1;
+          const idx = cz * n + cx;
+          if (this.exploredCells[idx] === 0) {
+            this.exploredCells[idx] = 1;
+            if (grid[cz][cx] === 0) {
+              this.exploredCount++;
+            }
+          }
         }
       }
     }
@@ -933,6 +1070,27 @@ export class MazeEngine {
       this.statusHintTimer -= dt;
       if (this.statusHintTimer <= 0) this.statusHint = '';
     }
+    if (this.scanActiveTimer > 0) {
+      this.scanActiveTimer = Math.max(0, this.scanActiveTimer - dt);
+    }
+    if (this.scanCooldownTimer > 0) {
+      this.scanCooldownTimer = Math.max(0, this.scanCooldownTimer - dt);
+    }
+    if (this.transientNoiseDb > 0) {
+      this.transientNoiseDb = Math.max(0, this.transientNoiseDb - 26 * dt);
+    }
+    if (this.scanRingMesh && this.scanRingMesh.visible) {
+      this.scanPulseElapsed += dt;
+      const t = this.scanPulseElapsed / 1.5;
+      if (t >= 1) {
+        this.scanRingMesh.visible = false;
+      } else {
+        const radius = 0.8 + t * 24;
+        this.scanRingMesh.scale.set(radius, 1, radius);
+        const mat = this.scanRingMesh.material as THREE.MeshBasicMaterial;
+        mat.opacity = (1 - t) * 0.65;
+      }
+    }
 
     // Smooth 180° quick-turn animation for mobile escape maneuvers
     if (this.quickTurnRemaining > 0.001) {
@@ -972,6 +1130,7 @@ export class MazeEngine {
     } else {
       this.stamina = Math.min(100, this.stamina + (isMoving ? 10 : 18) * dt);
     }
+    this.sprintingNow = sprinting;
 
     // Flashlight battery drain / trickle recharge when off
     if (this.flashlightOn) {
@@ -1026,6 +1185,7 @@ export class MazeEngine {
 
     // Head bob & player footsteps
     const horizSpeed = Math.hypot(this.playerVel.x, this.playerVel.z);
+    this.lastPlayerSpeed = horizSpeed < 0.05 ? 0 : horizSpeed;
     if (horizSpeed > 0.35) {
       this.bobPhase += dt * (sprinting ? 13 : this.crouching ? 6.5 : 9.2);
       const stepCycle = Math.floor(this.bobPhase / Math.PI);
@@ -1049,11 +1209,15 @@ export class MazeEngine {
       core.crystal.position.y = 1.15 + Math.sin(elapsed * 2.5 + core.id) * 0.09;
       core.ring.rotation.x = elapsed * 1.4;
       core.ring.rotation.z = elapsed * 0.9;
+      core.cage.rotation.y = -elapsed * 1.05 + core.id;
+      core.cage.rotation.x = elapsed * 0.6;
+      core.cage.position.y = core.crystal.position.y;
 
       if (dist < 1.35) {
         core.collected = true;
         core.group.visible = false;
         this.coresCollected++;
+        this.transientNoiseDb = 84;
         this.audio.playCorePickup();
         // Alert the robot to the power fluctuation noise!
         this.robotAI.alertToNoise(core.group.position);
@@ -1101,6 +1265,8 @@ export class MazeEngine {
     }
 
     // Update Evil Robot AI (A* pathfinding + detection radius)
+    const prevRx = this.robotAI.position.x;
+    const prevRz = this.robotAI.position.z;
     const aiResult = this.robotAI.update({
       dt,
       playerWorldPos: this.playerPos,
@@ -1108,6 +1274,10 @@ export class MazeEngine {
       playerSprinting: sprinting && isMoving,
       playerCrouching: this.crouching,
     });
+    this.lastRobotSpeed = Math.hypot(
+      this.robotAI.position.x - prevRx,
+      this.robotAI.position.z - prevRz
+    ) / Math.max(0.001, dt);
 
     if (aiResult.stateChanged && aiResult.alertState === 'hunt') {
       this.timesSpotted++;
@@ -1227,20 +1397,68 @@ export class MazeEngine {
       }
     }
 
+    const isHunt = this.robotAI?.alertState === 'hunt';
+    const isInvestigate = this.robotAI?.alertState === 'investigate';
+
+    if (this.wallMat) {
+      this.wallMat.emissive.setHex(
+        isHunt ? 0xef4444 : isInvestigate ? 0xf59e0b : 0x38bdf8
+      );
+      this.wallMat.emissiveIntensity = isHunt
+        ? 1.15 + Math.sin(elapsed * 8) * 0.35
+        : 0.75;
+    }
+
+    if (this.fixtureMat) {
+      this.fixtureMat.emissive.setHex(isHunt ? 0xdc2626 : 0x7dd3fc);
+      this.fixtureMat.color.setHex(isHunt ? 0xf87171 : 0xbfe4ff);
+    }
+
+    if (this.dustPoints) {
+      this.dustPoints.position.set(
+        this.playerPos.x + Math.sin(elapsed * 0.15) * 0.35,
+        Math.sin(elapsed * 0.25) * 0.08,
+        this.playerPos.z + Math.cos(elapsed * 0.12) * 0.35
+      );
+    }
+
     for (const item of this.emergencyLights) {
-      const pulse = 0.75 + 0.25 * Math.sin(elapsed * 3.1 + item.phase);
-      const glitch = Math.sin(elapsed * 23 + item.phase) > 0.96 ? 0.25 : 1.0;
+      item.light.color.setHex(isHunt ? 0xff2b2b : 0x93c5fd);
+      const pulse = isHunt
+        ? 0.65 + 0.55 * Math.sin(elapsed * 8.0 + item.phase)
+        : 0.72 + 0.25 * Math.sin(elapsed * 2.7 + item.phase);
+      const glitch = Math.sin(elapsed * 23 + item.phase) > 0.94 ? 0.18 : 1.0;
       item.light.intensity = item.baseIntensity * pulse * glitch;
     }
   }
 
   private emitHud(): void {
     if (!this.mazeData || !this.robotAI) return;
-    const dist = Math.hypot(
-      this.playerPos.x - this.robotAI.position.x,
-      this.playerPos.z - this.robotAI.position.z
-    );
+    const dx = this.robotAI.position.x - this.playerPos.x;
+    const dz = this.robotAI.position.z - this.playerPos.z;
+    const dist = Math.hypot(dx, dz);
     const danger = THREE.MathUtils.clamp(1 - (dist - 2.0) / 14.0, 0, 1);
+
+    const headingDeg =
+      ((((-this.yaw * 180) / Math.PI) % 360) + 360) % 360;
+    const robotBearingDeg =
+      (((Math.atan2(dx, -dz) * 180) / Math.PI) % 360 + 360) % 360;
+
+    const moving = this.lastPlayerSpeed > 0.35;
+    const baseDb = moving
+      ? this.crouching
+        ? 36
+        : this.sprintingNow
+          ? 78
+          : 54
+      : this.crouching
+        ? 18
+        : 24;
+    const noiseDb = Math.round(Math.max(baseDb, this.transientNoiseDb));
+    const explorationPct = Math.min(
+      100,
+      Math.round((this.exploredCount / this.totalWalkableCells) * 100)
+    );
 
     const cores: CoreMarker[] = this.coreNodes.map((c) => ({
       id: c.id,
@@ -1258,6 +1476,7 @@ export class MazeEngine {
       battery: this.battery,
       flashlightOn: this.flashlightOn,
       crouching: this.crouching,
+      sprinting: this.sprintingNow,
       robotState: this.robotAI.alertState,
       robotDistance: dist,
       dangerLevel: danger,
@@ -1267,10 +1486,20 @@ export class MazeEngine {
       playerGridX: this.playerPos.x / CELL_SIZE,
       playerGridZ: this.playerPos.z / CELL_SIZE,
       playerYaw: this.yaw,
+      playerSpeed: this.lastPlayerSpeed,
+      headingDeg,
+      noiseDb,
+      explorationPct,
       robotGridX: this.robotAI.position.x / CELL_SIZE,
       robotGridZ: this.robotAI.position.z / CELL_SIZE,
+      robotSpeed: this.lastRobotSpeed,
+      robotBearingDeg,
       robotVisibleOnScanner:
-        dist < 13 || this.robotAI.alertState === 'hunt',
+        dist < 13 ||
+        this.robotAI.alertState === 'hunt' ||
+        this.scanActiveTimer > 0,
+      scanActive: this.scanActiveTimer > 0,
+      scanCooldown: Math.max(0, this.scanCooldownTimer),
       exitGridX: this.mazeData.exitGate.x,
       exitGridZ: this.mazeData.exitGate.z,
       cores,

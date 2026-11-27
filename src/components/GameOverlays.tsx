@@ -48,8 +48,11 @@ export function GameOverlays({
 
     return (
       <div className="absolute inset-0 z-20 flex items-center justify-center bg-gradient-to-t from-[#07080a]/92 via-[#07080a]/75 to-[#07080a]/60 p-3 sm:p-6">
-        <div className="w-full max-w-3xl max-h-full overflow-y-auto rounded-xl bg-[#0c0e13]/95 border border-white/10 p-4 sm:p-7 shadow-2xl grid grid-cols-1 sm:grid-cols-[1.1fr_1fr] gap-5 sm:gap-7 items-center">
-          {/* Left Column: Game Title, Simple Goal, Play & Sound */}
+        <div className="relative w-full max-w-3xl max-h-full overflow-y-auto rounded-xl bg-[#090c11]/95 border border-cyan-500/20 p-4 sm:p-7 shadow-2xl grid grid-cols-1 sm:grid-cols-[1.15fr_1fr] gap-5 sm:gap-7 items-center">
+          <span className="pointer-events-none absolute top-0 left-0 h-3 w-3 border-t border-l border-cyan-400/70 rounded-tl-xl" />
+          <span className="pointer-events-none absolute bottom-0 right-0 h-3 w-3 border-b border-r border-cyan-400/70 rounded-br-xl" />
+
+          {/* Left Column: Game Title, Simple Goal, Controls Keycaps, Play & Sound */}
           <div>
             <h1 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-zinc-50 text-balance">
               The Robot Epocolipse
@@ -59,13 +62,53 @@ export function GameOverlays({
               the evil robot hunting you through the maze.
             </p>
 
-            <p className="mt-3 text-[11px] sm:text-xs text-zinc-400">
-              {showTouchGuide
-                ? 'Left thumb moves · Swipe screen to look · Tap buttons for Light, Crouch & 180° turn.'
-                : 'WASD to move · Mouse or Q/E to look · Shift to sprint · F for light · C to crouch.'}
-            </p>
+            {showTouchGuide ? (
+              <p className="mt-3 text-[11px] sm:text-xs text-zinc-400">
+                Left thumb moves · Swipe screen to look · Tap buttons for LIDAR
+                Scan, Light, Crouch &amp; 180° turn.
+              </p>
+            ) : (
+              <div className="mt-3.5 grid grid-cols-2 gap-x-3 gap-y-1.5 rounded-lg bg-[#0d121a] border border-white/10 p-2.5 text-[11px] text-zinc-300">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-zinc-400">Move</span>
+                  <kbd className="font-mono-tabular rounded border border-white/15 bg-zinc-900 px-1.5 py-0.5 text-[10px] text-cyan-200">
+                    WASD / ↑↓
+                  </kbd>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-zinc-400">Look / Turn</span>
+                  <kbd className="font-mono-tabular rounded border border-white/15 bg-zinc-900 px-1.5 py-0.5 text-[10px] text-cyan-200">
+                    Mouse · Q E ←→
+                  </kbd>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-zinc-400">Sprint / Crouch</span>
+                  <kbd className="font-mono-tabular rounded border border-white/15 bg-zinc-900 px-1.5 py-0.5 text-[10px] text-cyan-200">
+                    Shift · C
+                  </kbd>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-zinc-400">LIDAR / 180°</span>
+                  <kbd className="font-mono-tabular rounded border border-white/15 bg-zinc-900 px-1.5 py-0.5 text-[10px] text-cyan-200">
+                    Space · X
+                  </kbd>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-zinc-400">Light / Map</span>
+                  <kbd className="font-mono-tabular rounded border border-white/15 bg-zinc-900 px-1.5 py-0.5 text-[10px] text-cyan-200">
+                    F · M
+                  </kbd>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-zinc-400">Mute / Pause</span>
+                  <kbd className="font-mono-tabular rounded border border-white/15 bg-zinc-900 px-1.5 py-0.5 text-[10px] text-cyan-200">
+                    V · P
+                  </kbd>
+                </div>
+              </div>
+            )}
 
-            <div className="mt-5 flex items-center gap-2.5">
+            <div className="mt-4 flex items-center gap-2.5">
               <button
                 type="button"
                 onClick={onStartGame}
@@ -128,15 +171,15 @@ export function GameOverlays({
   if (hud.phase === 'paused') {
     return (
       <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#07080a]/82 p-3 sm:p-6">
-        <div className="w-full max-w-xl max-h-full overflow-y-auto rounded-xl bg-[#0c0e13] border border-white/10 p-5 sm:p-6 grid grid-cols-1 sm:grid-cols-2 gap-5 items-start">
+        <div className="relative w-full max-w-xl max-h-full overflow-y-auto rounded-xl bg-[#090c11] border border-cyan-500/20 p-5 sm:p-6 grid grid-cols-1 sm:grid-cols-2 gap-5 items-start">
           <div className="space-y-3">
             <div>
               <h2 className="font-display text-2xl font-bold text-zinc-50">
                 Paused
               </h2>
-              <p className="mt-1 text-xs text-zinc-400">
-                {hud.coresCollected} of {hud.totalCores} cores ·{' '}
-                {formatTime(hud.elapsedSeconds)}
+              <p className="mt-1 font-mono-tabular text-xs text-zinc-400">
+                {hud.coresCollected}/{hud.totalCores} cores ·{' '}
+                {hud.explorationPct}% mapped · {formatTime(hud.elapsedSeconds)}
               </p>
             </div>
 
@@ -236,7 +279,7 @@ export function GameOverlays({
 
   return (
     <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#07080a]/84 p-4 sm:p-6">
-      <div className="w-full max-w-md rounded-xl bg-[#0c0e13] border border-white/10 p-5 sm:p-7 space-y-5">
+      <div className="w-full max-w-md rounded-xl bg-[#090c11] border border-cyan-500/20 p-5 sm:p-7 space-y-5">
         <div className="flex items-start gap-3.5">
           <div
             className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border ${
@@ -263,22 +306,28 @@ export function GameOverlays({
           </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-3 border-y border-white/10 py-3.5">
+        <div className="grid grid-cols-4 gap-2 border-y border-white/10 py-3.5">
           <div>
-            <div className="text-xs text-zinc-400">Time</div>
-            <div className="font-mono-tabular mt-1 text-base sm:text-lg font-semibold text-zinc-100">
+            <div className="text-[11px] text-zinc-400">Time</div>
+            <div className="font-mono-tabular mt-1 text-sm sm:text-base font-semibold text-zinc-100">
               {formatTime(hud.elapsedSeconds)}
             </div>
           </div>
           <div>
-            <div className="text-xs text-zinc-400">Cores</div>
-            <div className="font-mono-tabular mt-1 text-base sm:text-lg font-semibold text-zinc-100">
-              {hud.coresCollected} / {hud.totalCores}
+            <div className="text-[11px] text-zinc-400">Cores</div>
+            <div className="font-mono-tabular mt-1 text-sm sm:text-base font-semibold text-zinc-100">
+              {hud.coresCollected}/{hud.totalCores}
             </div>
           </div>
           <div>
-            <div className="text-xs text-zinc-400">Spotted</div>
-            <div className="font-mono-tabular mt-1 text-base sm:text-lg font-semibold text-zinc-100">
+            <div className="text-[11px] text-zinc-400">Mapped</div>
+            <div className="font-mono-tabular mt-1 text-sm sm:text-base font-semibold text-cyan-300">
+              {hud.explorationPct}%
+            </div>
+          </div>
+          <div>
+            <div className="text-[11px] text-zinc-400">Spotted</div>
+            <div className="font-mono-tabular mt-1 text-sm sm:text-base font-semibold text-zinc-100">
               {hud.timesSpotted}
             </div>
           </div>

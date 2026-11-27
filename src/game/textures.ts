@@ -3,6 +3,7 @@ import * as THREE from 'three';
 export interface ProceduralTextureSet {
   wallMap: THREE.CanvasTexture;
   wallBump: THREE.CanvasTexture;
+  wallEmissive: THREE.CanvasTexture;
   floorMap: THREE.CanvasTexture;
   floorRoughness: THREE.CanvasTexture;
   ceilingMap: THREE.CanvasTexture;
@@ -26,220 +27,223 @@ function seededNoise(x: number, y: number): number {
 }
 
 export function createProceduralTextures(maxAnisotropy: number): ProceduralTextureSet {
-  // 1. Industrial Bulkhead Wall Color & Bump
+  // 1. High-Precision Dark Architectural Lab Wall + Technical Registration Marks + LED Conduit
   const [wallCanvas, wCtx] = makeCanvas(512, 512);
   const [wallBumpCanvas, wbCtx] = makeCanvas(512, 512);
+  const [wallEmissiveCanvas, weCtx] = makeCanvas(512, 512);
 
-  wCtx.fillStyle = '#252930';
+  wCtx.fillStyle = '#141820';
   wCtx.fillRect(0, 0, 512, 512);
-  wbCtx.fillStyle = '#808080';
+  wbCtx.fillStyle = '#707070';
   wbCtx.fillRect(0, 0, 512, 512);
+  weCtx.fillStyle = '#000000';
+  weCtx.fillRect(0, 0, 512, 512);
 
-  // Vertical ribbed steel panels
-  for (let i = 0; i < 4; i++) {
-    const x = i * 128;
-    const grad = wCtx.createLinearGradient(x, 0, x + 128, 0);
-    grad.addColorStop(0, '#181b20');
-    grad.addColorStop(0.06, '#303640');
-    grad.addColorStop(0.5, '#262b33');
-    grad.addColorStop(0.94, '#2b303a');
-    grad.addColorStop(1, '#14171c');
+  for (let i = 0; i < 2; i++) {
+    const x = i * 256;
+    const grad = wCtx.createLinearGradient(x, 0, x + 256, 0);
+    grad.addColorStop(0, '#0c0f14');
+    grad.addColorStop(0.03, '#232a36');
+    grad.addColorStop(0.5, '#161b24');
+    grad.addColorStop(0.97, '#202632');
+    grad.addColorStop(1, '#0b0d12');
     wCtx.fillStyle = grad;
-    wCtx.fillRect(x, 0, 128, 512);
+    wCtx.fillRect(x, 0, 256, 512);
 
-    wbCtx.fillStyle = '#404040';
-    wbCtx.fillRect(x, 0, 4, 512);
-    wbCtx.fillRect(x + 124, 0, 4, 512);
-    wbCtx.fillStyle = '#9a9a9a';
-    wbCtx.fillRect(x + 8, 12, 112, 488);
-  }
+    // Milled structural seam
+    wbCtx.fillStyle = '#252525';
+    wbCtx.fillRect(x, 0, 6, 512);
+    wbCtx.fillRect(x + 250, 0, 6, 512);
+    wbCtx.fillStyle = '#a0a0a0';
+    wbCtx.fillRect(x + 10, 12, 236, 488);
 
-  // Horizontal structural cross-beam & hazard stripe band near lower wall
-  wCtx.fillStyle = '#1b1e24';
-  wCtx.fillRect(0, 360, 512, 44);
-  wbCtx.fillStyle = '#c8c8c8';
-  wbCtx.fillRect(0, 360, 512, 44);
+    // Precision acoustic cooling louvers
+    for (let rx = x + 28; rx < x + 228; rx += 16) {
+      wCtx.fillStyle = '#0f131a';
+      wCtx.fillRect(rx, 48, 5, 240);
+      wbCtx.fillStyle = '#444444';
+      wbCtx.fillRect(rx, 48, 5, 240);
+    }
 
-  // Subtle muted amber/rust hazard chevrons
-  wCtx.save();
-  wCtx.beginPath();
-  wCtx.rect(0, 368, 512, 26);
-  wCtx.clip();
-  wCtx.fillStyle = '#5c4116';
-  for (let x = -64; x < 576; x += 36) {
+    // Subtle CAD registration corner crosshairs & recessed fastener bolts
+    wCtx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+    wCtx.lineWidth = 1.5;
     wCtx.beginPath();
-    wCtx.moveTo(x, 394);
-    wCtx.lineTo(x + 18, 394);
-    wCtx.lineTo(x + 34, 368);
-    wCtx.lineTo(x + 16, 368);
-    wCtx.closePath();
-    wCtx.fill();
-  }
-  wCtx.restore();
+    wCtx.moveTo(x + 24, 24);
+    wCtx.lineTo(x + 36, 24);
+    wCtx.moveTo(x + 24, 24);
+    wCtx.lineTo(x + 24, 36);
+    wCtx.stroke();
 
-  // Rivets & grime streaks
-  for (let i = 0; i < 4; i++) {
-    const px = i * 128;
-    for (let y = 24; y < 500; y += 64) {
-      for (const rx of [px + 14, px + 114]) {
-        wCtx.fillStyle = '#14171c';
+    wCtx.fillStyle = '#323a48';
+    for (const fy of [312, 438]) {
+      for (const fx of [x + 24, x + 232]) {
         wCtx.beginPath();
-        wCtx.arc(rx, y, 4, 0, Math.PI * 2);
+        wCtx.arc(fx, fy, 3.5, 0, Math.PI * 2);
         wCtx.fill();
-        wCtx.fillStyle = '#3f4654';
-        wCtx.beginPath();
-        wCtx.arc(rx - 1, y - 1, 2.5, 0, Math.PI * 2);
-        wCtx.fill();
-
-        wbCtx.fillStyle = '#ffffff';
+        wbCtx.fillStyle = '#dcdcdc';
         wbCtx.beginPath();
-        wbCtx.arc(rx, y, 3.5, 0, Math.PI * 2);
+        wbCtx.arc(fx, fy, 3, 0, Math.PI * 2);
         wbCtx.fill();
       }
     }
   }
 
-  // Rust & oil drip weathering
-  for (let s = 0; s < 420; s++) {
+  // Horizontal brushed titanium cable raceway
+  wCtx.fillStyle = '#242b38';
+  wCtx.fillRect(0, 348, 512, 26);
+  wbCtx.fillStyle = '#d8d8d8';
+  wbCtx.fillRect(0, 348, 512, 26);
+
+  // Subtle technical scale ticks along the cable raceway
+  wCtx.fillStyle = 'rgba(148, 163, 184, 0.28)';
+  for (let tx = 16; tx < 512; tx += 16) {
+    wCtx.fillRect(tx, 353, 1, tx % 64 === 0 ? 12 : 6);
+  }
+
+  // Recessed dual-tone LED telemetry conduit at baseboard & eye-level hairline
+  wCtx.fillStyle = '#0c161e';
+  wCtx.fillRect(0, 468, 512, 8);
+  weCtx.fillStyle = '#22d3ee';
+  weCtx.fillRect(20, 470, 96, 3);
+  weCtx.fillRect(140, 470, 96, 3);
+  weCtx.fillRect(276, 470, 96, 3);
+  weCtx.fillRect(396, 470, 96, 3);
+  weCtx.fillStyle = '#0e7490';
+  weCtx.fillRect(16, 360, 480, 2);
+
+  // Micro-grain & eerie dried grime smudges
+  for (let s = 0; s < 280; s++) {
     const nx = seededNoise(s, 1.3) * 512;
     const ny = seededNoise(s, 7.9) * 512;
-    const rad = 4 + seededNoise(s, 3.1) * 26;
-    const isRust = seededNoise(s, 5.5) > 0.55;
-    wCtx.fillStyle = isRust ? 'rgba(82, 38, 22, 0.14)' : 'rgba(10, 12, 15, 0.18)';
+    const rad = 3 + seededNoise(s, 3.1) * 16;
+    wCtx.fillStyle =
+      seededNoise(s, 5.5) > 0.6
+        ? 'rgba(5, 7, 10, 0.22)'
+        : 'rgba(180, 200, 225, 0.02)';
     wCtx.beginPath();
-    wCtx.ellipse(nx, ny, rad * 0.6, rad * 1.4, 0, 0, Math.PI * 2);
+    wCtx.arc(nx, ny, rad, 0, Math.PI * 2);
     wCtx.fill();
   }
 
-  // 2. Industrial Diamond-Plate / Grated Metal Floor
+  // 2. Dark Specular Epoxy Floor with Precision Calibration Grid & Crosshair Nodes
   const [floorCanvas, fCtx] = makeCanvas(512, 512);
   const [floorRoughCanvas, frCtx] = makeCanvas(512, 512);
 
-  fCtx.fillStyle = '#171a20';
+  fCtx.fillStyle = '#0f131a';
   fCtx.fillRect(0, 0, 512, 512);
-  frCtx.fillStyle = '#b0b0b0';
+  frCtx.fillStyle = '#6c6c6c';
   frCtx.fillRect(0, 0, 512, 512);
 
-  // Tile seams
-  for (let ty = 0; ty < 512; ty += 128) {
-    for (let tx = 0; tx < 512; tx += 128) {
-      fCtx.strokeStyle = '#0d0f13';
+  for (let ty = 0; ty < 512; ty += 256) {
+    for (let tx = 0; tx < 512; tx += 256) {
+      fCtx.strokeStyle = '#07090d';
       fCtx.lineWidth = 4;
-      fCtx.strokeRect(tx + 2, ty + 2, 124, 124);
+      fCtx.strokeRect(tx + 2, ty + 2, 252, 252);
 
-      fCtx.fillStyle = '#1f242c';
-      fCtx.fillRect(tx + 6, ty + 6, 116, 116);
+      const tGrad = fCtx.createLinearGradient(tx, ty, tx + 256, ty + 256);
+      tGrad.addColorStop(0, '#141922');
+      tGrad.addColorStop(1, '#0f141c');
+      fCtx.fillStyle = tGrad;
+      fCtx.fillRect(tx + 5, ty + 5, 246, 246);
 
-      // Diamond plate treads
-      fCtx.fillStyle = '#2d333f';
-      frCtx.fillStyle = '#707070';
-      for (let dy = 16; dy < 116; dy += 20) {
-        for (let dx = 16; dx < 116; dx += 20) {
-          fCtx.save();
-          fCtx.translate(tx + dx, ty + dy);
-          fCtx.rotate(((dx + dy) / 20) % 2 === 0 ? Math.PI / 4 : -Math.PI / 4);
-          fCtx.fillRect(-5, -1.8, 10, 3.6);
-          fCtx.restore();
+      // Subtle precision sub-grid & crosshair node
+      fCtx.strokeStyle = 'rgba(56, 189, 248, 0.08)';
+      fCtx.lineWidth = 1;
+      fCtx.strokeRect(tx + 24, ty + 24, 208, 208);
 
-          frCtx.save();
-          frCtx.translate(tx + dx, ty + dy);
-          frCtx.rotate(((dx + dy) / 20) % 2 === 0 ? Math.PI / 4 : -Math.PI / 4);
-          frCtx.fillRect(-5, -1.8, 10, 3.6);
-          frCtx.restore();
-        }
-      }
+      fCtx.fillStyle = 'rgba(148, 163, 184, 0.22)';
+      fCtx.fillRect(tx + 124, ty + 127, 8, 2);
+      fCtx.fillRect(tx + 127, ty + 124, 2, 8);
+
+      frCtx.fillStyle = '#8e8e8e';
+      frCtx.fillRect(tx + 8, ty + 8, 240, 240);
+      frCtx.fillStyle = '#424242';
+      frCtx.fillRect(tx + 24, ty + 24, 208, 208);
     }
   }
 
-  // Subtle puddle / oil sheen patches on floor roughness
-  for (let p = 0; p < 18; p++) {
+  for (let p = 0; p < 14; p++) {
     const px = seededNoise(p, 11.2) * 512;
     const py = seededNoise(p, 19.4) * 512;
-    const pr = 18 + seededNoise(p, 2.7) * 42;
-    frCtx.fillStyle = 'rgba(35, 35, 35, 0.45)';
+    const pr = 22 + seededNoise(p, 2.7) * 44;
+    frCtx.fillStyle = 'rgba(20, 20, 20, 0.55)';
     frCtx.beginPath();
     frCtx.arc(px, py, pr, 0, Math.PI * 2);
     frCtx.fill();
 
-    fCtx.fillStyle = 'rgba(10, 12, 15, 0.25)';
+    fCtx.fillStyle = 'rgba(6, 8, 12, 0.24)';
     fCtx.beginPath();
     fCtx.arc(px, py, pr, 0, Math.PI * 2);
     fCtx.fill();
   }
 
-  // 3. Ceiling Truss & Conduit Texture
+  // 3. Modern Coffered Technical Ceiling Grid
   const [ceilCanvas, cCtx] = makeCanvas(256, 256);
-  cCtx.fillStyle = '#0e1014';
+  cCtx.fillStyle = '#080a0e';
   cCtx.fillRect(0, 0, 256, 256);
-  cCtx.fillStyle = '#191d24';
-  for (let y = 0; y < 256; y += 64) {
-    cCtx.fillRect(0, y, 256, 14);
-  }
-  cCtx.fillStyle = '#242933';
-  cCtx.fillRect(42, 0, 12, 256);
-  cCtx.fillRect(198, 0, 12, 256);
+  cCtx.strokeStyle = '#1b222e';
+  cCtx.lineWidth = 5;
+  cCtx.strokeRect(8, 8, 240, 240);
+  cCtx.fillStyle = '#11161f';
+  cCtx.fillRect(28, 28, 200, 200);
+  cCtx.fillStyle = '#1e2634';
+  cCtx.fillRect(118, 0, 20, 256);
 
-  // 4. Blast Exit Door Texture
+  // 4. Containment Blast Exit Door
   const [doorCanvas, dCtx] = makeCanvas(512, 512);
-  dCtx.fillStyle = '#1d222b';
+  dCtx.fillStyle = '#12161e';
   dCtx.fillRect(0, 0, 512, 512);
-  dCtx.strokeStyle = '#0b0d11';
-  dCtx.lineWidth = 10;
+  dCtx.strokeStyle = '#07090d';
+  dCtx.lineWidth = 12;
   dCtx.strokeRect(12, 12, 488, 488);
-
-  // Vertical door seam
-  dCtx.fillStyle = '#090b0f';
+  dCtx.fillStyle = '#1c222e';
+  dCtx.fillRect(34, 34, 444, 444);
+  dCtx.fillStyle = '#06080b';
   dCtx.fillRect(250, 0, 12, 512);
 
-  // Hazard border bars
   dCtx.save();
   dCtx.beginPath();
-  dCtx.rect(28, 380, 456, 56);
+  dCtx.rect(34, 386, 444, 44);
   dCtx.clip();
-  dCtx.fillStyle = '#b45309';
-  for (let x = -64; x < 576; x += 48) {
+  dCtx.fillStyle = '#d97706';
+  for (let x = -64; x < 576; x += 44) {
     dCtx.beginPath();
-    dCtx.moveTo(x, 436);
-    dCtx.lineTo(x + 24, 436);
-    dCtx.lineTo(x + 48, 380);
-    dCtx.lineTo(x + 24, 380);
+    dCtx.moveTo(x, 430);
+    dCtx.lineTo(x + 22, 430);
+    dCtx.lineTo(x + 44, 386);
+    dCtx.lineTo(x + 22, 386);
     dCtx.closePath();
     dCtx.fill();
   }
   dCtx.restore();
 
-  dCtx.fillStyle = '#94a3b8';
-  dCtx.font = 'bold 42px sans-serif';
+  dCtx.fillStyle = '#cbd5e1';
+  dCtx.font = 'bold 40px sans-serif';
   dCtx.textAlign = 'center';
-  dCtx.fillText('EXIT BAY 04', 256, 160);
+  dCtx.fillText('EXIT BAY 04', 256, 170);
 
-  // 5. Robot Brushed & Scarred Armor Texture
+  // 5. Carbon & Titanium Robot Armor Texture
   const [armorCanvas, aCtx] = makeCanvas(256, 256);
-  aCtx.fillStyle = '#2b303a';
+  aCtx.fillStyle = '#1b1f26';
   aCtx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 180; i++) {
-    const y = seededNoise(i, 4.1) * 256;
-    aCtx.fillStyle =
-      i % 2 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.08)';
-    aCtx.fillRect(0, y, 256, 1.5);
-  }
-  // Scratches
-  aCtx.strokeStyle = 'rgba(200, 210, 225, 0.16)';
+  aCtx.strokeStyle = 'rgba(255,255,255,0.055)';
   aCtx.lineWidth = 1;
-  for (let s = 0; s < 24; s++) {
-    const x1 = seededNoise(s, 8.2) * 256;
-    const y1 = seededNoise(s, 3.7) * 256;
+  for (let i = 0; i < 256; i += 12) {
     aCtx.beginPath();
-    aCtx.moveTo(x1, y1);
-    aCtx.lineTo(x1 + (seededNoise(s, 1.1) - 0.5) * 48, y1 + (seededNoise(s, 9.4) - 0.5) * 32);
+    aCtx.moveTo(0, i);
+    aCtx.lineTo(256, i);
     aCtx.stroke();
   }
+  aCtx.strokeStyle = 'rgba(0,0,0,0.4)';
+  aCtx.lineWidth = 2;
+  aCtx.strokeRect(16, 16, 224, 224);
 
   // 6. Contact Shadow Radial Texture
   const [shadowCanvas, sCtx] = makeCanvas(128, 128);
   const sGrad = sCtx.createRadialGradient(64, 64, 6, 64, 64, 62);
-  sGrad.addColorStop(0, 'rgba(0, 0, 0, 0.72)');
-  sGrad.addColorStop(0.55, 'rgba(0, 0, 0, 0.32)');
+  sGrad.addColorStop(0, 'rgba(0, 0, 0, 0.78)');
+  sGrad.addColorStop(0.55, 'rgba(0, 0, 0, 0.35)');
   sGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
   sCtx.fillStyle = sGrad;
   sCtx.fillRect(0, 0, 128, 128);
@@ -254,6 +258,12 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   wallBump.wrapS = THREE.RepeatWrapping;
   wallBump.wrapT = THREE.RepeatWrapping;
   wallBump.anisotropy = maxAnisotropy;
+
+  const wallEmissive = new THREE.CanvasTexture(wallEmissiveCanvas);
+  wallEmissive.colorSpace = THREE.SRGBColorSpace;
+  wallEmissive.wrapS = THREE.RepeatWrapping;
+  wallEmissive.wrapT = THREE.RepeatWrapping;
+  wallEmissive.anisotropy = maxAnisotropy;
 
   const floorMap = new THREE.CanvasTexture(floorCanvas);
   floorMap.colorSpace = THREE.SRGBColorSpace;
@@ -285,6 +295,7 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   return {
     wallMap,
     wallBump,
+    wallEmissive,
     floorMap,
     floorRoughness,
     ceilingMap,
@@ -294,6 +305,7 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     dispose: () => {
       wallMap.dispose();
       wallBump.dispose();
+      wallEmissive.dispose();
       floorMap.dispose();
       floorRoughness.dispose();
       ceilingMap.dispose();
