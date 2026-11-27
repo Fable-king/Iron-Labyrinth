@@ -1,0 +1,6 @@
+{
+  "name": "Iron Labyrinth",
+  "description": "A 3D first-person survival horror maze game where you scavenge power cores and evade an autonomous hunter robot.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

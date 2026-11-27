@@ -1,0 +1,108 @@
+import { useEffect, useRef } from 'react';
+import type { HudSnapshot } from '../game/types';
+
+interface MinimapCanvasProps {
+  grid: number[][];
+  explored: Uint8Array;
+  hud: HudSnapshot;
+  compact?: boolean;
+}
+
+export function MinimapCanvas({
+  grid,
+  explored,
+  hud,
+  compact = false,
+}: MinimapCanvasProps) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || grid.length === 0) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const n = grid.length;
+    const size = canvas.width;
+    const cellPx = size / n;
+
+    ctx.clearRect(0, 0, size, size);
+    ctx.fillStyle = '#090b0f';
+    ctx.fillRect(0, 0, size, size);
+
+    // Draw the entire maze layout with crisp integer pixel edges for large grids
+    for (let z = 0; z < n; z++) {
+      const y0 = Math.floor(z * cellPx);
+      const y1 = Math.floor((z + 1) * cellPx);
+      const ch = Math.max(1, y1 - y0);
+      for (let x = 0; x < n; x++) {
+        const x0 = Math.floor(x * cellPx);
+        const x1 = Math.floor((x + 1) * cellPx);
+        const cw = Math.max(1, x1 - x0);
+        const visited = explored[z * n + x] === 1;
+
+        if (grid[z][x] === 1) {
+          ctx.fillStyle = visited ? '#475569' : '#313a47';
+        } else {
+          ctx.fillStyle = visited ? '#1b2330' : '#0f131a';
+        }
+        ctx.fillRect(x0, y0, cw, ch);
+      }
+    }
+
+    // Power cores across the maze
+    for (const core of hud.cores) {
+      if (core.collected) continue;
+      const cx = (core.gridX + 0.5) * cellPx;
+      const cz = (core.gridZ + 0.5) * cellPx;
+      ctx.fillStyle = '#22d3ee';
+      ctx.beginPath();
+      ctx.arc(cx, cz, Math.max(2.4, cellPx * 0.42), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Exit Bay marker
+    const ex = (hud.exitGridX + 0.5) * cellPx;
+    const ez = (hud.exitGridZ + 0.5) * cellPx;
+    ctx.fillStyle = hud.exitUnlocked ? '#10b981' : '#f59e0b';
+    const exitR = Math.max(2.5, cellPx * 0.45);
+    ctx.fillRect(ex - exitR, ez - exitR * 0.75, exitR * 2, exitR * 1.5);
+
+    // Evil robot position on the maze map
+    const rx = (hud.robotGridX + 0.5) * cellPx;
+    const rz = (hud.robotGridZ + 0.5) * cellPx;
+    ctx.fillStyle = hud.robotVisibleOnScanner ? '#ef4444' : '#dc2626';
+    ctx.beginPath();
+    ctx.arc(rx, rz, Math.max(2.8, cellPx * 0.5), 0, Math.PI * 2);
+    ctx.fill();
+
+    // Player position & look cone
+    const px = (hud.playerGridX + 0.5) * cellPx;
+    const pz = (hud.playerGridZ + 0.5) * cellPx;
+    const lookAngle = -hud.playerYaw - Math.PI / 2;
+
+    ctx.fillStyle = 'rgba(248, 250, 252, 0.28)';
+    ctx.beginPath();
+    ctx.moveTo(px, pz);
+    ctx.arc(px, pz, Math.max(8, cellPx * 2.8), lookAngle - 0.45, lookAngle + 0.45);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.arc(px, pz, Math.max(2.6, cellPx * 0.45), 0, Math.PI * 2);
+    ctx.fill();
+  }, [grid, explored, hud]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      width={200}
+      height={200}
+      className={`block rounded border border-white/10 ${
+        compact ? 'w-28 h-28 sm:w-36 sm:h-36' : 'w-36 h-36 sm:w-44 sm:h-44'
+      }`}
+      aria-label="Full maze map"
+    />
+  );
+}
